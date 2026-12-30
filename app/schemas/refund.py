@@ -11,11 +11,25 @@ class RefundRequest(BaseModel):
         default=True,
         description="Simulate payment gateway failure"
     )
+    scenario: Literal[
+        "healthy",
+        "declined",
+        "request_lost",
+        "response_lost",
+        "status_down",
+    ] | None = Field(
+        default=None,
+        description="Optional gateway failure scenario"
+    )
+    order_id: str = Field(
+        default="ORD-1",
+        description="Order identifier for idempotency"
+    )
 
 
 class RefundResponse(BaseModel):
-    agent_status: Literal["SUCCESS", "FAILED"]
+    agent_status: Literal["SUCCESS", "FAILED", "PENDING"]
     agent_message: str
     tool_result: dict
     error: str | None = None
-
+    paid_amount: int = 0

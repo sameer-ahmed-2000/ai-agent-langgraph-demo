@@ -23,7 +23,14 @@ def execute_agent(
         "amount": request.amount,
         "simulate_failure": request.simulate_failure,
         "execution_mode": execution_mode,
+        "scenario": request.scenario,
+        "order_id": request.order_id,
+        "gw": None,
+        "attempts": 0,
+        "code": None,
+        "outcome": None,
         "tool_result": None,
+        "paid_amount": 0,
         "agent_status": None,
         "agent_message": None,
         "error": None
@@ -31,17 +38,19 @@ def execute_agent(
 
     try:
         logger.info(
-            "Refund API request | mode=%s | amount=%s",
+            "Refund API request | mode=%s | amount=%s | scenario=%s",
             execution_mode,
-            request.amount
+            request.amount,
+            request.scenario
         )
 
         result = refund_graph.invoke(initial_state)
 
         logger.info(
-            "Refund API completed | mode=%s | status=%s",
+            "Refund API completed | mode=%s | status=%s | paid=%s",
             execution_mode,
-            result["agent_status"]
+            result["agent_status"],
+            result["paid_amount"]
         )
 
         return result
@@ -67,6 +76,19 @@ def naive_refund(
     return execute_agent(
         request=request,
         execution_mode="naive"
+    )
+
+
+@router.post(
+    "/retrying",
+    response_model=RefundResponse
+)
+def retrying_refund(
+    request: RefundRequest
+):
+    return execute_agent(
+        request=request,
+        execution_mode="retrying"
     )
 
 

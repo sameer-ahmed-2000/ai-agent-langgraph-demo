@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 
@@ -82,3 +83,46 @@ def test_zero_refund_amount():
 
     assert response.status_code == 422
 
+
+def test_blind_retry_pays_twice_on_response_lost():
+    response = client.post(
+        "/agent/refund/retrying",
+        json={
+            "amount": 2000,
+            "scenario": "response_lost"
+        }
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["agent_status"] == "SUCCESS"
+    assert data["paid_amount"] == 4000
+
+
+@pytest.mark.parametrize(
+    "scenario,expected_status,expected_paid",
+    [
+        ("healthy", "SUCCESS", 2000),
+        ("declined", "FAILED", 0),
+        ("request_lost", "SUCCESS", 2000),
+        ("response_lost", "SUCCESS", 2000),
+        ("status_down", "PENDING", 2000),
+    ],
+)
+def test_verified_agent_is_safe_across_scenarios(
+    scenario, expected_status, expected_paid
+):
+    response = client.post(
+        "/agent/refund/verified",
+        json={
+            "amount": 2000,
+            "scenario": scenario
+        }
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["agent_status"] == expected_status
+    assert data["paid_amount"] == expected_paid
