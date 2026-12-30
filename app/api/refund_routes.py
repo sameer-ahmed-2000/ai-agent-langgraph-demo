@@ -5,6 +5,7 @@ from app.schemas.refund import (
     RefundResponse
 )
 from app.agents.graph import refund_graph
+from app.tools.payment_gateway import Gateway
 
 logger = logging.getLogger("ai_agent_demo.api")
 
@@ -19,13 +20,17 @@ def execute_agent(
     execution_mode: str
 ) -> dict:
 
+    scenario = request.scenario or (
+        "declined" if request.simulate_failure else "healthy"
+    )
+    gw = Gateway(scenario)
+
     initial_state = {
         "amount": request.amount,
         "simulate_failure": request.simulate_failure,
         "execution_mode": execution_mode,
-        "scenario": request.scenario,
+        "scenario": scenario,
         "order_id": request.order_id,
-        "gw": None,
         "attempts": 0,
         "code": None,
         "outcome": None,
@@ -38,16 +43,21 @@ def execute_agent(
 
     try:
         logger.info(
-            "Refund API request | mode=%s | amount=%s | scenario=%s",
+            "Refund API request | order_id=%s | mode=%s | amount=%s | scenario=%s",
+            request.order_id,
             execution_mode,
             request.amount,
-            request.scenario
+            scenario
         )
 
-        result = refund_graph.invoke(initial_state)
+        result = refund_graph.invoke(
+            initial_state,
+            config={"configurable": {"gateway": gw}},
+        )
 
         logger.info(
-            "Refund API completed | mode=%s | status=%s | paid=%s",
+            "Refund API completed | order_id=%s | mode=%s | status=%s | paid=%s",
+            request.order_id,
             execution_mode,
             result["agent_status"],
             result["paid_amount"]
@@ -57,7 +67,8 @@ def execute_agent(
 
     except Exception:
         logger.exception(
-            "Unexpected refund workflow error | mode=%s",
+            "Unexpected refund workflow error | order_id=%s | mode=%s",
+            request.order_id,
             execution_mode
         )
         raise HTTPException(

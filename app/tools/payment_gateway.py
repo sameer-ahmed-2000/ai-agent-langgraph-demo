@@ -1,5 +1,15 @@
 """Simulated payment gateway. No real money moves."""
 
+from typing import Protocol
+
+
+class PaymentGateway(Protocol):
+    """Abstract interface for payment gateways (e.g. Stripe, Razorpay)."""
+
+    def refund(self, order: str, amount: int, key: str | None = None) -> int: ...
+    def status(self, key: str) -> str: ...
+    def paid(self, order: str) -> int: ...
+
 
 class Gateway:
     def __init__(self, scenario: str = "healthy"):

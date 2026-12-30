@@ -1,4 +1,4 @@
-from typing import Any, Literal, TypedDict
+from typing import Literal, TypedDict
 
 
 class RefundState(TypedDict):
@@ -9,8 +9,7 @@ class RefundState(TypedDict):
     scenario: str | None
     order_id: str
 
-    # Internal gateway / retry tracking
-    gw: Any
+    # Internal retry tracking (serializable)
     attempts: int
     code: int | None
     outcome: str | None

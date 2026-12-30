@@ -1,39 +1,43 @@
 import logging
+from langchain_core.runnables import RunnableConfig
 from app.agents.state import RefundState
-from app.tools.payment_gateway import Gateway
+from app.tools.payment_gateway import Gateway, PaymentGateway
 
 logger = logging.getLogger("ai_agent_demo.agent")
 
+MAX_ATTEMPTS = 3
 
-def _get_scenario(state: RefundState) -> str:
-    if state.get("scenario"):
-        return state["scenario"]
-    return "declined" if state["simulate_failure"] else "healthy"
+
+def _get_gateway(state: RefundState, config: RunnableConfig) -> PaymentGateway:
+    configurable = config.get("configurable", {})
+    if "gateway" in configurable and configurable["gateway"] is not None:
+        return configurable["gateway"]
+    scenario = state.get("scenario") or ("declined" if state["simulate_failure"] else "healthy")
+    return Gateway(scenario)
 
 
 def _key_for(state: RefundState) -> str:
     return f"refund:{state.get('order_id', 'ORD-1')}"
 
 
-def execute_refund(state: RefundState) -> dict:
-    """Execute the simulated payment tool using Gateway."""
-    scenario = _get_scenario(state)
-    gw = state.get("gw") or Gateway(scenario)
+def execute_refund(state: RefundState, config: RunnableConfig) -> dict:
+    """Execute the simulated payment tool using Gateway from RunnableConfig."""
+    gw = _get_gateway(state, config)
     order_id = state.get("order_id", "ORD-1")
     attempts = state.get("attempts", 0) + 1
     mode = state["execution_mode"]
 
     logger.info(
-        "Refund execution started | mode=%s | scenario=%s | amount=%s | attempt=%s",
+        "Refund execution started | order_id=%s | mode=%s | amount=%s | attempt=%s",
+        order_id,
         mode,
-        scenario,
         state["amount"],
         attempts,
     )
 
     if mode == "retrying":
         code = 500
-        for _ in range(3):
+        for _ in range(MAX_ATTEMPTS):
             code = gw.refund(order_id, state["amount"])  # no idempotency key
             if code == 200:
                 break
@@ -59,14 +63,15 @@ def execute_refund(state: RefundState) -> dict:
         result["transaction_id"] = "MOCK-REFUND-001"
 
     logger.info(
-        "Payment tool execution completed | ok=%s | status_code=%s | paid=%s",
+        "Payment tool execution completed | order_id=%s | mode=%s | ok=%s | status_code=%s | paid=%s",
+        order_id,
+        mode,
         ok,
         code,
         gw.paid(order_id),
     )
 
     return {
-        "gw": gw,
         "attempts": attempts,
         "code": code,
         "tool_result": result,
@@ -77,7 +82,9 @@ def execute_refund(state: RefundState) -> dict:
 def naive_response(state: RefundState) -> dict:
     """Intentionally flawed agent behaviour: ignores tool result."""
     logger.warning(
-        "Naive agent ignored tool result | tool_ok=%s",
+        "Naive agent ignored tool result | order_id=%s | mode=%s | tool_ok=%s",
+        state.get("order_id", "ORD-1"),
+        state["execution_mode"],
         state["tool_result"]["ok"],
     )
     return {
@@ -106,17 +113,27 @@ def retrying_response(state: RefundState) -> dict:
     }
 
 
-def verify_result(state: RefundState) -> dict:
+def verify_result(state: RefundState, config: RunnableConfig) -> dict:
     """Validate the actual payment tool result with idempotency & status check."""
-    gw: Gateway = state["gw"]
+    gw = _get_gateway(state, config)
     code = state["code"]
     attempts = state["attempts"]
     order_id = state.get("order_id", "ORD-1")
+    mode = state["execution_mode"]
 
-    logger.info("Verified agent checking tool result | code=%s", code)
+    logger.info(
+        "Verified agent checking tool result | order_id=%s | mode=%s | code=%s",
+        order_id,
+        mode,
+        code,
+    )
 
     if code == 402:
-        logger.error("Refund verification failed | reason=Payment gateway unavailable")
+        logger.error(
+            "Refund verification failed | order_id=%s | mode=%s | reason=Payment gateway unavailable",
+            order_id,
+            mode,
+        )
         return {
             "agent_status": "FAILED",
             "agent_message": "I couldn't complete the refund.",
@@ -127,7 +144,11 @@ def verify_result(state: RefundState) -> dict:
 
     status = gw.status(_key_for(state))
     if status == "refunded":
-        logger.info("Refund verification successful")
+        logger.info(
+            "Refund verification successful | order_id=%s | mode=%s",
+            order_id,
+            mode,
+        )
         tool_result = dict(state["tool_result"] or {})
         tool_result["ok"] = True
         return {
@@ -139,14 +160,24 @@ def verify_result(state: RefundState) -> dict:
             "paid_amount": gw.paid(order_id),
         }
 
-    if status == "not_found" and attempts < 3:
-        logger.warning("Refund not found on gateway, retrying | attempt=%s", attempts)
+    if status == "not_found" and attempts < MAX_ATTEMPTS:
+        logger.warning(
+            "Refund not found on gateway, retrying | order_id=%s | mode=%s | attempt=%s",
+            order_id,
+            mode,
+            attempts,
+        )
         return {
             "outcome": "RETRY",
             "paid_amount": gw.paid(order_id),
         }
 
-    logger.error("Refund status unknown | status=%s", status)
+    logger.error(
+        "Refund status unknown | order_id=%s | mode=%s | status=%s",
+        order_id,
+        mode,
+        status,
+    )
     return {
         "agent_status": "PENDING",
         "agent_message": "Refund status is uncertain; escalated for manual review.",
