@@ -24,7 +24,11 @@ class RefundRequest(BaseModel):
     )
     order_id: str = Field(
         default="ORD-1",
-        description="Order identifier for idempotency"
+        description="Order identifier"
+    )
+    refund_id: str | None = Field(
+        default=None,
+        description="Unique refund request ID for idempotency"
     )
     user_message: str | None = Field(
         default=None,

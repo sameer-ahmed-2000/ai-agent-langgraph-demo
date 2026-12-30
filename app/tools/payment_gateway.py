@@ -12,25 +12,35 @@ class PaymentGateway(Protocol):
 
 
 class Gateway:
-    def __init__(self, scenario: str = "healthy"):
+    def __init__(
+        self,
+        scenario: str = "healthy",
+        orders: dict[str, int] | None = None,
+    ):
         self.scenario = scenario
+        self.orders: dict[str, int] = orders or {"ORD-1": 2000, "ORD-42": 500}
         self.ledger: list[tuple[str, int]] = []  # the truth: money that moved
-        self.seen: set[str] = set()              # idempotency keys
+        self.seen: dict[str, int] = {}           # idempotency key -> amount
         self.calls = 0
 
     def refund(self, order: str, amount: int, key: str | None = None) -> int:
         self.calls += 1
         if amount <= 0:
             return 400
+        if order in self.orders and amount > self.orders[order]:
+            return 400                           # exceeds order total
+        if key is not None and key in self.seen:
+            if self.seen[key] != amount:
+                return 409                       # key reused with different amount
+            return 200                           # idempotent replay
         if self.scenario == "declined":
             return 402
         first = self.calls == 1
         if first and self.scenario == "request_lost":
             return 500                           # nothing happened
-        if key is None or key not in self.seen:
-            self.ledger.append((order, amount))
-            if key:
-                self.seen.add(key)
+        self.ledger.append((order, amount))
+        if key is not None:
+            self.seen[key] = amount
         if first and self.scenario in ("response_lost", "status_down"):
             return 500                           # money moved, reply lost
         return 200

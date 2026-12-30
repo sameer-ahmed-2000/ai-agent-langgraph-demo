@@ -48,8 +48,10 @@ def agent_decide(state: RefundState, config: RunnableConfig) -> dict:
 
 
 def agent_reply(state: RefundState, config: RunnableConfig) -> dict:
-    """Use local Llama (via Ollama) to generate a human-friendly reply when user_message is set."""
+    """Use local Llama (via Ollama) for SUCCESS replies; keep fixed messages for PENDING/FAILED."""
     if not state.get("user_message"):
+        return {}
+    if state.get("agent_status") in ("PENDING", "FAILED"):
         return {}
 
     try:
@@ -83,7 +85,9 @@ def _get_gateway(config: RunnableConfig) -> PaymentGateway:
 
 
 def _key_for(state: RefundState) -> str:
-    return f"refund:{state.get('order_id', 'ORD-1')}"
+    order_id = state.get("order_id", "ORD-1")
+    refund_id = state.get("refund_id") or "default"
+    return f"refund:{order_id}:{refund_id}"
 
 
 def execute_refund(state: RefundState, config: RunnableConfig) -> dict:

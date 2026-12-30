@@ -1,4 +1,5 @@
 import logging
+from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from app.schemas.refund import (
     RefundRequest,
@@ -31,6 +32,7 @@ def execute_agent(
         "execution_mode": execution_mode,
         "scenario": scenario,
         "order_id": request.order_id,
+        "refund_id": request.refund_id or f"REQ-{uuid4().hex[:8]}",
         "user_message": request.user_message,
         "attempts": 0,
         "code": None,
