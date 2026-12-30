@@ -24,7 +24,10 @@ uv run uvicorn app.main:app --reload
 ## Execution Modes
 - `naive`: Ignores tool failure and reports `SUCCESS`.
 - `retrying`: Blindly retries 3x without an idempotency key (causes double refunds on `response_lost`).
-- `verified`: Uses idempotency keys (`refund:{order_id}:{refund_id}`), bounded retries (`MAX_ATTEMPTS = 3`), order-total/existence checks, and `PENDING` escalation when gateway status is `unavailable`.
+- `verified`: Requires `refund_id`, uses idempotency keys (`refund:{order_id}:{refund_id}`), bounded retries (`MAX_ATTEMPTS = 3`), order-total/existence checks, `request_id` correlation logs, 10s LLM timeout, and `PENDING` escalation when gateway status is `unavailable`.
+
+## Test Coverage
+`uv run pytest -v` runs **20 offline tests** covering false success, blind-retry double refunds, idempotent duplicate API requests, over-refunds, unknown orders, `PENDING` escalation, and LLM timeout/stubbed intent extraction.
 
 ## Known Limitations (Episode 1 Scope)
 - Uses an in-memory `Gateway` simulator (swappable via `PaymentGateway` `Protocol`).

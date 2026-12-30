@@ -38,8 +38,9 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    START([START]) --> agent_decide["agent_decide (Local Llama)\nExtracts order_id & amount"]
-    agent_decide --> execute_refund["execute_refund (Deterministic)\nCalls Gateway.refund"]
+    START([START]) --> agent_decide["agent_decide (Local Llama, 10s timeout)\nExtracts order_id & amount"]
+    agent_decide -->|OK| execute_refund["execute_refund (Deterministic)\nCalls Gateway.refund"]
+    agent_decide -->|FAILED| agent_reply
     execute_refund -->|mode == naive| naive_response["naive_response\n(Ignores tool_result -> SUCCESS)"]
     execute_refund -->|mode == retrying| retrying_response["retrying_response\n(Blind 3x retry, no idempotency key)"]
     execute_refund -->|mode == verified| verify_result["verify_result\n(Checks code & Gateway.status)"]
