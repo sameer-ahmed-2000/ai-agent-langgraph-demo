@@ -155,6 +155,7 @@
             body: JSON.stringify({
               amount: amount,
               simulate_failure: simulateFailure,
+              refund_id: `REQ-${Date.now()}`,
               user_message: userMessage
             })
           }

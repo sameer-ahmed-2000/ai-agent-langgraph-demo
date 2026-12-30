@@ -125,6 +125,11 @@ def retrying_refund(
 def verified_refund(
     request: RefundRequest
 ):
+    if not request.refund_id:
+        raise HTTPException(
+            status_code=422,
+            detail="refund_id is required for verified refunds"
+        )
     return execute_agent(
         request=request,
         execution_mode="verified"

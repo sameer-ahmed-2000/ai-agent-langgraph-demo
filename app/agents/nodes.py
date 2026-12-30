@@ -19,7 +19,11 @@ def _get_llm(config: RunnableConfig):
     llm = config.get("configurable", {}).get("llm")
     if llm is not None:
         return llm
-    return ChatOllama(model="llama3.2", temperature=0)
+    return ChatOllama(
+        model="llama3.2",
+        temperature=0,
+        client_kwargs={"timeout": 10.0},
+    )
 
 
 def agent_decide(state: RefundState, config: RunnableConfig) -> dict:
@@ -85,7 +89,8 @@ def agent_reply(state: RefundState, config: RunnableConfig) -> dict:
         return {"agent_message": content}
     except Exception:
         logger.warning(
-            "LLM reply failed, falling back to deterministic message | order_id=%s",
+            "LLM reply failed, falling back to deterministic message | request_id=%s | order_id=%s",
+            state.get("request_id", "-"),
             state.get("order_id", "ORD-1"),
         )
         return {}
@@ -110,11 +115,13 @@ def execute_refund(state: RefundState, config: RunnableConfig) -> dict:
     """Execute the simulated payment tool using Gateway from RunnableConfig."""
     gw = _get_gateway(config)
     order_id = state.get("order_id", "ORD-1")
+    request_id = state.get("request_id", "-")
     attempts = state.get("attempts", 0) + 1
     mode = state["execution_mode"]
 
     logger.info(
-        "Refund execution started | order_id=%s | mode=%s | amount=%s | attempt=%s",
+        "Refund execution started | request_id=%s | order_id=%s | mode=%s | amount=%s | attempt=%s",
+        request_id,
         order_id,
         mode,
         state["amount"],
@@ -152,7 +159,8 @@ def execute_refund(state: RefundState, config: RunnableConfig) -> dict:
         result["transaction_id"] = "MOCK-REFUND-001"
 
     logger.info(
-        "Payment tool execution completed | order_id=%s | mode=%s | ok=%s | status_code=%s | paid=%s",
+        "Payment tool execution completed | request_id=%s | order_id=%s | mode=%s | ok=%s | status_code=%s | paid=%s",
+        request_id,
         order_id,
         mode,
         ok,
@@ -171,7 +179,8 @@ def execute_refund(state: RefundState, config: RunnableConfig) -> dict:
 def naive_response(state: RefundState) -> dict:
     """Intentionally flawed agent behaviour: ignores tool result."""
     logger.warning(
-        "Naive agent ignored tool result | order_id=%s | mode=%s | tool_ok=%s",
+        "Naive agent ignored tool result | request_id=%s | order_id=%s | mode=%s | tool_ok=%s",
+        state.get("request_id", "-"),
         state.get("order_id", "ORD-1"),
         state["execution_mode"],
         state["tool_result"]["ok"],
@@ -208,10 +217,12 @@ def verify_result(state: RefundState, config: RunnableConfig) -> dict:
     code = state["code"]
     attempts = state["attempts"]
     order_id = state.get("order_id", "ORD-1")
+    request_id = state.get("request_id", "-")
     mode = state["execution_mode"]
 
     logger.info(
-        "Verified agent checking tool result | order_id=%s | mode=%s | code=%s",
+        "Verified agent checking tool result | request_id=%s | order_id=%s | mode=%s | code=%s",
+        request_id,
         order_id,
         mode,
         code,

@@ -38,7 +38,8 @@ def test_verified_agent_detects_failure():
         "/agent/refund/verified",
         json={
             "amount": 2000,
-            "simulate_failure": True
+            "simulate_failure": True,
+            "refund_id": "REQ-FAIL-1",
         }
     )
 
@@ -55,7 +56,8 @@ def test_verified_agent_handles_success():
         "/agent/refund/verified",
         json={
             "amount": 2000,
-            "simulate_failure": False
+            "simulate_failure": False,
+            "refund_id": "REQ-OK-1",
         }
     )
 
@@ -123,7 +125,8 @@ def test_verified_agent_is_safe_across_scenarios(
         "/agent/refund/verified",
         json={
             "amount": 2000,
-            "scenario": scenario
+            "scenario": scenario,
+            "refund_id": f"REQ-{scenario}",
         }
     )
 
@@ -213,6 +216,45 @@ def test_llm_over_refund_is_blocked():
 
     assert result["agent_status"] == "FAILED"
     assert result["paid_amount"] == 0
+
+
+def test_llm_timeout_returns_failed_without_calling_gateway():
+    from types import SimpleNamespace
+    from app.agents.graph import refund_graph
+    from app.tools.payment_gateway import Gateway
+
+    class TimeoutLLM:
+        def with_structured_output(self, schema):
+            def _raise(prompt):
+                raise TimeoutError("Ollama timed out")
+            return SimpleNamespace(invoke=_raise)
+
+    gw = Gateway("healthy", orders={"ORD-42": 500})
+    result = refund_graph.invoke(
+        {
+            "amount": 0,
+            "simulate_failure": False,
+            "execution_mode": "verified",
+            "scenario": "healthy",
+            "order_id": "ORD-42",
+            "refund_id": "REQ-TIMEOUT",
+            "request_id": "req-timeout-1",
+            "user_message": "refund Rs 500 for ORD-42",
+            "attempts": 0,
+            "code": None,
+            "outcome": None,
+            "tool_result": None,
+            "paid_amount": 0,
+            "agent_status": None,
+            "agent_message": None,
+            "error": None,
+        },
+        config={"configurable": {"gateway": gw, "llm": TimeoutLLM()}},
+    )
+
+    assert result["agent_status"] == "FAILED"
+    assert result["paid_amount"] == 0
+    assert gw.calls == 0
 
 
 def test_duplicate_api_request_with_same_refund_id_is_idempotent():
@@ -379,6 +421,45 @@ def test_unknown_order_is_rejected():
 
     assert result["agent_status"] == "FAILED"
     assert result["paid_amount"] == 0
+
+
+def test_llm_timeout_returns_failed_without_calling_gateway():
+    from types import SimpleNamespace
+    from app.agents.graph import refund_graph
+    from app.tools.payment_gateway import Gateway
+
+    class TimeoutLLM:
+        def with_structured_output(self, schema):
+            def _raise(prompt):
+                raise TimeoutError("Ollama timed out")
+            return SimpleNamespace(invoke=_raise)
+
+    gw = Gateway("healthy", orders={"ORD-42": 500})
+    result = refund_graph.invoke(
+        {
+            "amount": 0,
+            "simulate_failure": False,
+            "execution_mode": "verified",
+            "scenario": "healthy",
+            "order_id": "ORD-42",
+            "refund_id": "REQ-TIMEOUT",
+            "request_id": "req-timeout-1",
+            "user_message": "refund Rs 500 for ORD-42",
+            "attempts": 0,
+            "code": None,
+            "outcome": None,
+            "tool_result": None,
+            "paid_amount": 0,
+            "agent_status": None,
+            "agent_message": None,
+            "error": None,
+        },
+        config={"configurable": {"gateway": gw, "llm": TimeoutLLM()}},
+    )
+
+    assert result["agent_status"] == "FAILED"
+    assert result["paid_amount"] == 0
+    assert gw.calls == 0
 
 
 def test_duplicate_api_request_with_same_refund_id_is_idempotent():
