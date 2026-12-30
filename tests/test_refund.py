@@ -1,8 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.api.refund_routes import _GATEWAYS
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def reset_shared_gateways():
+    _GATEWAYS.clear()
 
 
 def test_health_check():
@@ -88,7 +94,7 @@ def test_blind_retry_pays_twice_on_response_lost():
     response = client.post(
         "/agent/refund/retrying",
         json={
-            "amount": 2000,
+            "amount": 1000,
             "scenario": "response_lost"
         }
     )
@@ -97,7 +103,7 @@ def test_blind_retry_pays_twice_on_response_lost():
     data = response.json()
 
     assert data["agent_status"] == "SUCCESS"
-    assert data["paid_amount"] == 4000
+    assert data["paid_amount"] == 2000
 
 
 @pytest.mark.parametrize(
@@ -289,3 +295,70 @@ def test_two_partial_refunds_succeed_and_reused_key_with_different_amount_fails(
     r3 = invoke_refund(300, "REQ-A")  # reused key with different amount -> 409 FAILED
     assert r3["agent_status"] == "FAILED"
     assert r3["paid_amount"] == 800
+
+
+def test_cumulative_refunds_cannot_exceed_order_total():
+    from app.agents.graph import refund_graph
+    from app.tools.payment_gateway import Gateway
+
+    gw = Gateway("healthy", orders={"ORD-1": 2000})
+
+    def invoke_refund(amount: int, refund_id: str):
+        return refund_graph.invoke(
+            {
+                "amount": amount,
+                "simulate_failure": False,
+                "execution_mode": "verified",
+                "scenario": "healthy",
+                "order_id": "ORD-1",
+                "refund_id": refund_id,
+                "user_message": None,
+                "attempts": 0,
+                "code": None,
+                "outcome": None,
+                "tool_result": None,
+                "paid_amount": 0,
+                "agent_status": None,
+                "agent_message": None,
+                "error": None,
+            },
+            config={"configurable": {"gateway": gw}},
+        )
+
+    r1 = invoke_refund(1500, "REQ-1")
+    assert r1["agent_status"] == "SUCCESS"
+    assert r1["paid_amount"] == 1500
+
+    r2 = invoke_refund(1500, "REQ-2")
+    assert r2["agent_status"] == "FAILED"
+    assert r2["paid_amount"] == 1500
+
+
+def test_unknown_order_is_rejected():
+    from app.agents.graph import refund_graph
+    from app.tools.payment_gateway import Gateway
+
+    gw = Gateway("healthy", orders={"ORD-1": 2000})
+    result = refund_graph.invoke(
+        {
+            "amount": 500000,
+            "simulate_failure": False,
+            "execution_mode": "verified",
+            "scenario": "healthy",
+            "order_id": "ORD-999",
+            "refund_id": "REQ-1",
+            "user_message": None,
+            "attempts": 0,
+            "code": None,
+            "outcome": None,
+            "tool_result": None,
+            "paid_amount": 0,
+            "agent_status": None,
+            "agent_message": None,
+            "error": None,
+        },
+        config={"configurable": {"gateway": gw}},
+    )
+
+    assert result["agent_status"] == "FAILED"
+    assert result["paid_amount"] == 0

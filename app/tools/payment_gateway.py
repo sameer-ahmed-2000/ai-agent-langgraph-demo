@@ -27,12 +27,14 @@ class Gateway:
         self.calls += 1
         if amount <= 0:
             return 400
-        if order in self.orders and amount > self.orders[order]:
-            return 400                           # exceeds order total
         if key is not None and key in self.seen:
             if self.seen[key] != amount:
                 return 409                       # key reused with different amount
             return 200                           # idempotent replay
+        if order not in self.orders:
+            return 404                           # unknown order
+        if self.paid(order) + amount > self.orders[order]:
+            return 400                           # cumulative refunds exceed order total
         if self.scenario == "declined":
             return 402
         first = self.calls == 1

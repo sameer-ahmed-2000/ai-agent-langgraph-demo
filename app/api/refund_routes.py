@@ -10,6 +10,14 @@ from app.tools.payment_gateway import Gateway
 
 logger = logging.getLogger("ai_agent_demo.api")
 
+_GATEWAYS: dict[str, Gateway] = {}
+
+
+def _get_shared_gateway(scenario: str) -> Gateway:
+    if scenario not in _GATEWAYS:
+        _GATEWAYS[scenario] = Gateway(scenario)
+    return _GATEWAYS[scenario]
+
 router = APIRouter(
     prefix="/agent/refund",
     tags=["AI Agent Refund"]
@@ -24,7 +32,7 @@ def execute_agent(
     scenario = request.scenario or (
         "declined" if request.simulate_failure else "healthy"
     )
-    gw = Gateway(scenario)
+    gw = _get_shared_gateway(scenario)
 
     initial_state = {
         "amount": request.amount or 0,
