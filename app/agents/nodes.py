@@ -28,23 +28,39 @@ def agent_decide(state: RefundState, config: RunnableConfig) -> dict:
     if not user_message:
         return {}
 
-    llm = _get_llm(config)
-    logger.info(
-        "LLM extracting refund intent | mode=%s",
-        state["execution_mode"],
-    )
-    intent: RefundIntent = llm.with_structured_output(RefundIntent).invoke(
-        f"Extract the order_id and refund amount (integer) from: {user_message}"
-    )
-    logger.info(
-        "LLM extracted intent | order_id=%s | amount=%s",
-        intent.order_id,
-        intent.amount,
-    )
-    return {
-        "order_id": intent.order_id,
-        "amount": intent.amount,
-    }
+    request_id = state.get("request_id", "-")
+    try:
+        llm = _get_llm(config)
+        logger.info(
+            "LLM extracting refund intent | request_id=%s | mode=%s",
+            request_id,
+            state["execution_mode"],
+        )
+        intent: RefundIntent = llm.with_structured_output(RefundIntent).invoke(
+            f"Extract the order_id and refund amount (integer) from: {user_message}"
+        )
+        logger.info(
+            "LLM extracted intent | request_id=%s | order_id=%s | amount=%s",
+            request_id,
+            intent.order_id,
+            intent.amount,
+        )
+        return {
+            "order_id": intent.order_id,
+            "amount": intent.amount,
+        }
+    except Exception:
+        logger.exception(
+            "LLM intent extraction failed | request_id=%s | mode=%s",
+            request_id,
+            state["execution_mode"],
+        )
+        return {
+            "agent_status": "FAILED",
+            "agent_message": "I couldn't understand the refund request. Please specify order ID and amount.",
+            "error": "LLM intent extraction failed",
+            "outcome": "FAILED",
+        }
 
 
 def agent_reply(state: RefundState, config: RunnableConfig) -> dict:

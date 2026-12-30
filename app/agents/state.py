@@ -9,6 +9,7 @@ class RefundState(TypedDict):
     scenario: str | None
     order_id: str
     refund_id: str | None
+    request_id: str | None
     user_message: str | None
 
     # Internal retry tracking (serializable)

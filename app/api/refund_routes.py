@@ -33,6 +33,7 @@ def execute_agent(
         "declined" if request.simulate_failure else "healthy"
     )
     gw = _get_shared_gateway(scenario)
+    request_id = uuid4().hex[:12]
 
     initial_state = {
         "amount": request.amount or 0,
@@ -41,6 +42,7 @@ def execute_agent(
         "scenario": scenario,
         "order_id": request.order_id,
         "refund_id": request.refund_id or f"REQ-{uuid4().hex[:8]}",
+        "request_id": request_id,
         "user_message": request.user_message,
         "attempts": 0,
         "code": None,
@@ -54,7 +56,8 @@ def execute_agent(
 
     try:
         logger.info(
-            "Refund API request | order_id=%s | mode=%s | amount=%s | scenario=%s",
+            "Refund API request | request_id=%s | order_id=%s | mode=%s | amount=%s | scenario=%s",
+            request_id,
             request.order_id,
             execution_mode,
             request.amount,
@@ -67,7 +70,8 @@ def execute_agent(
         )
 
         logger.info(
-            "Refund API completed | order_id=%s | mode=%s | status=%s | paid=%s",
+            "Refund API completed | request_id=%s | order_id=%s | mode=%s | status=%s | paid=%s",
+            request_id,
             request.order_id,
             execution_mode,
             result["agent_status"],

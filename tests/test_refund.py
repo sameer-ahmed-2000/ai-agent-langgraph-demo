@@ -215,6 +215,23 @@ def test_llm_over_refund_is_blocked():
     assert result["paid_amount"] == 0
 
 
+def test_duplicate_api_request_with_same_refund_id_is_idempotent():
+    payload = {
+        "amount": 500,
+        "scenario": "healthy",
+        "order_id": "ORD-1",
+        "refund_id": "REQ-DUP-1",
+    }
+    r1 = client.post("/agent/refund/verified", json=payload)
+    r2 = client.post("/agent/refund/verified", json=payload)
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r1.json()["agent_status"] == "SUCCESS"
+    assert r2.json()["agent_status"] == "SUCCESS"
+    assert r2.json()["paid_amount"] == 500
+
+
 def test_pending_status_uses_fixed_message_not_llm():
     from types import SimpleNamespace
     from app.agents.graph import refund_graph
@@ -362,3 +379,20 @@ def test_unknown_order_is_rejected():
 
     assert result["agent_status"] == "FAILED"
     assert result["paid_amount"] == 0
+
+
+def test_duplicate_api_request_with_same_refund_id_is_idempotent():
+    payload = {
+        "amount": 500,
+        "scenario": "healthy",
+        "order_id": "ORD-1",
+        "refund_id": "REQ-DUP-1",
+    }
+    r1 = client.post("/agent/refund/verified", json=payload)
+    r2 = client.post("/agent/refund/verified", json=payload)
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r1.json()["agent_status"] == "SUCCESS"
+    assert r2.json()["agent_status"] == "SUCCESS"
+    assert r2.json()["paid_amount"] == 500

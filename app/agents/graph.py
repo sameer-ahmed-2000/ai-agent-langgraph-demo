@@ -23,6 +23,14 @@ def route_execution_mode(
     return "verify_result"
 
 
+def route_decide(
+    state: RefundState
+) -> Literal["execute_refund", "agent_reply"]:
+    if state.get("outcome") == "FAILED":
+        return "agent_reply"
+    return "execute_refund"
+
+
 def route_verify(
     state: RefundState
 ) -> Literal["execute_refund", "agent_reply"]:
@@ -42,7 +50,14 @@ def build_refund_graph():
     builder.add_node("agent_reply", agent_reply)
 
     builder.add_edge(START, "agent_decide")
-    builder.add_edge("agent_decide", "execute_refund")
+    builder.add_conditional_edges(
+        "agent_decide",
+        route_decide,
+        {
+            "execute_refund": "execute_refund",
+            "agent_reply": "agent_reply",
+        },
+    )
 
     builder.add_conditional_edges(
         "execute_refund",
