@@ -1,19 +1,85 @@
 import logging
+from pydantic import BaseModel, Field
 from langchain_core.runnables import RunnableConfig
+from langchain_ollama import ChatOllama
 from app.agents.state import RefundState
-from app.tools.payment_gateway import Gateway, PaymentGateway
+from app.tools.payment_gateway import PaymentGateway
 
 logger = logging.getLogger("ai_agent_demo.agent")
 
 MAX_ATTEMPTS = 3
 
 
-def _get_gateway(state: RefundState, config: RunnableConfig) -> PaymentGateway:
-    configurable = config.get("configurable", {})
-    if "gateway" in configurable and configurable["gateway"] is not None:
-        return configurable["gateway"]
-    scenario = state.get("scenario") or ("declined" if state["simulate_failure"] else "healthy")
-    return Gateway(scenario)
+class RefundIntent(BaseModel):
+    order_id: str = Field(description="Order ID extracted from user message, e.g. ORD-42")
+    amount: int = Field(gt=0, description="Refund amount in INR")
+
+
+def _get_llm(config: RunnableConfig):
+    llm = config.get("configurable", {}).get("llm")
+    if llm is not None:
+        return llm
+    return ChatOllama(model="llama3.2", temperature=0)
+
+
+def agent_decide(state: RefundState, config: RunnableConfig) -> dict:
+    """Use local Llama (via Ollama) to extract order_id & amount from user_message."""
+    user_message = state.get("user_message")
+    if not user_message:
+        return {}
+
+    llm = _get_llm(config)
+    logger.info(
+        "LLM extracting refund intent | mode=%s",
+        state["execution_mode"],
+    )
+    intent: RefundIntent = llm.with_structured_output(RefundIntent).invoke(
+        f"Extract the order_id and refund amount (integer) from: {user_message}"
+    )
+    logger.info(
+        "LLM extracted intent | order_id=%s | amount=%s",
+        intent.order_id,
+        intent.amount,
+    )
+    return {
+        "order_id": intent.order_id,
+        "amount": intent.amount,
+    }
+
+
+def agent_reply(state: RefundState, config: RunnableConfig) -> dict:
+    """Use local Llama (via Ollama) to generate a human-friendly reply when user_message is set."""
+    if not state.get("user_message"):
+        return {}
+
+    try:
+        llm = _get_llm(config)
+        prompt = (
+            f"Write a brief, polite 1-sentence customer reply for a refund request.\n"
+            f"Order: {state.get('order_id', 'ORD-1')}, Amount: Rs {state['amount']}, "
+            f"Status: {state['agent_status']}, Error: {state.get('error')}\n"
+            f"STRICT RULE: You must strictly reflect Status. "
+            f"If Status is PENDING, do NOT promise the refund succeeded; say it is under manual review. "
+            f"If Status is FAILED, say the refund could not be completed."
+        )
+        response = llm.invoke(prompt)
+        content = getattr(response, "content", str(response))
+        return {"agent_message": content}
+    except Exception:
+        logger.warning(
+            "LLM reply failed, falling back to deterministic message | order_id=%s",
+            state.get("order_id", "ORD-1"),
+        )
+        return {}
+
+
+def _get_gateway(config: RunnableConfig) -> PaymentGateway:
+    gw = config.get("configurable", {}).get("gateway")
+    if gw is None:
+        raise ValueError(
+            "A PaymentGateway instance must be passed via config['configurable']['gateway']"
+        )
+    return gw
 
 
 def _key_for(state: RefundState) -> str:
@@ -22,7 +88,7 @@ def _key_for(state: RefundState) -> str:
 
 def execute_refund(state: RefundState, config: RunnableConfig) -> dict:
     """Execute the simulated payment tool using Gateway from RunnableConfig."""
-    gw = _get_gateway(state, config)
+    gw = _get_gateway(config)
     order_id = state.get("order_id", "ORD-1")
     attempts = state.get("attempts", 0) + 1
     mode = state["execution_mode"]
@@ -37,10 +103,13 @@ def execute_refund(state: RefundState, config: RunnableConfig) -> dict:
 
     if mode == "retrying":
         code = 500
+        calls_made = 0
         for _ in range(MAX_ATTEMPTS):
+            calls_made += 1
             code = gw.refund(order_id, state["amount"])  # no idempotency key
             if code == 200:
                 break
+        attempts = state.get("attempts", 0) + calls_made
         ok = code == 200
     elif mode == "verified":
         code = gw.refund(order_id, state["amount"], _key_for(state))
@@ -115,7 +184,7 @@ def retrying_response(state: RefundState) -> dict:
 
 def verify_result(state: RefundState, config: RunnableConfig) -> dict:
     """Validate the actual payment tool result with idempotency & status check."""
-    gw = _get_gateway(state, config)
+    gw = _get_gateway(config)
     code = state["code"]
     attempts = state["attempts"]
     order_id = state.get("order_id", "ORD-1")
@@ -128,16 +197,37 @@ def verify_result(state: RefundState, config: RunnableConfig) -> dict:
         code,
     )
 
-    if code == 402:
-        logger.error(
-            "Refund verification failed | order_id=%s | mode=%s | reason=Payment gateway unavailable",
+    if code == 200:
+        logger.info(
+            "Refund verification successful | order_id=%s | mode=%s",
             order_id,
             mode,
         )
         return {
+            "agent_status": "SUCCESS",
+            "agent_message": "Refund completed successfully.",
+            "error": None,
+            "outcome": "SUCCESS",
+            "paid_amount": gw.paid(order_id),
+        }
+
+    if code is not None and 400 <= code < 500:
+        reason = (
+            "Refund declined by gateway"
+            if code == 402
+            else f"Invalid refund request ({code})"
+        )
+        logger.error(
+            "Refund failed | order_id=%s | mode=%s | code=%s | reason=%s",
+            order_id,
+            mode,
+            code,
+            reason,
+        )
+        return {
             "agent_status": "FAILED",
             "agent_message": "I couldn't complete the refund.",
-            "error": "Payment gateway unavailable",
+            "error": reason,
             "outcome": "FAILED",
             "paid_amount": gw.paid(order_id),
         }
@@ -160,15 +250,29 @@ def verify_result(state: RefundState, config: RunnableConfig) -> dict:
             "paid_amount": gw.paid(order_id),
         }
 
-    if status == "not_found" and attempts < MAX_ATTEMPTS:
-        logger.warning(
-            "Refund not found on gateway, retrying | order_id=%s | mode=%s | attempt=%s",
+    if status == "not_found":
+        if attempts < MAX_ATTEMPTS:
+            logger.warning(
+                "Refund not found on gateway, retrying | order_id=%s | mode=%s | attempt=%s",
+                order_id,
+                mode,
+                attempts,
+            )
+            return {
+                "outcome": "RETRY",
+                "paid_amount": gw.paid(order_id),
+            }
+        logger.error(
+            "Refund failed after max retries | order_id=%s | mode=%s | attempts=%s",
             order_id,
             mode,
             attempts,
         )
         return {
-            "outcome": "RETRY",
+            "agent_status": "FAILED",
+            "agent_message": "Refund failed after maximum retry attempts.",
+            "error": "Gateway unreachable; no funds moved",
+            "outcome": "FAILED",
             "paid_amount": gw.paid(order_id),
         }
 

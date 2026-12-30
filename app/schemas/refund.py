@@ -1,9 +1,10 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Literal
 
 
 class RefundRequest(BaseModel):
-    amount: int = Field(
+    amount: int | None = Field(
+        default=None,
         gt=0,
         description="Refund amount in INR"
     )
@@ -25,6 +26,16 @@ class RefundRequest(BaseModel):
         default="ORD-1",
         description="Order identifier for idempotency"
     )
+    user_message: str | None = Field(
+        default=None,
+        description="Optional natural-language refund request for Llama"
+    )
+
+    @model_validator(mode="after")
+    def check_amount_or_message(self):
+        if self.amount is None and not self.user_message:
+            raise ValueError("Either 'amount' or 'user_message' must be provided.")
+        return self
 
 
 class RefundResponse(BaseModel):

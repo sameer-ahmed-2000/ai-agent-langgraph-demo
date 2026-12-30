@@ -41,7 +41,7 @@ def test_verified_agent_detects_failure():
 
     assert data["agent_status"] == "FAILED"
     assert data["tool_result"]["ok"] is False
-    assert data["error"] == "Payment gateway unavailable"
+    assert data["error"] == "Refund declined by gateway"
 
 
 def test_verified_agent_handles_success():
@@ -126,3 +126,46 @@ def test_verified_agent_is_safe_across_scenarios(
 
     assert data["agent_status"] == expected_status
     assert data["paid_amount"] == expected_paid
+
+
+def test_llm_agent_decide_and_reply_with_stub_llm():
+    from types import SimpleNamespace
+    from app.agents.graph import refund_graph
+    from app.agents.nodes import RefundIntent
+    from app.tools.payment_gateway import Gateway
+
+    class StubLLM:
+        def with_structured_output(self, schema):
+            return SimpleNamespace(
+                invoke=lambda prompt: RefundIntent(order_id="ORD-42", amount=500)
+            )
+
+        def invoke(self, prompt):
+            return SimpleNamespace(content="Your Rs 500 refund for ORD-42 is complete.")
+
+    gw = Gateway("healthy")
+    result = refund_graph.invoke(
+        {
+            "amount": 2000,
+            "simulate_failure": False,
+            "execution_mode": "verified",
+            "scenario": "healthy",
+            "order_id": "ORD-1",
+            "user_message": "Hey, my order ORD-42 arrived damaged, please refund Rs 500",
+            "attempts": 0,
+            "code": None,
+            "outcome": None,
+            "tool_result": None,
+            "paid_amount": 0,
+            "agent_status": None,
+            "agent_message": None,
+            "error": None,
+        },
+        config={"configurable": {"gateway": gw, "llm": StubLLM()}},
+    )
+
+    assert result["order_id"] == "ORD-42"
+    assert result["amount"] == 500
+    assert result["paid_amount"] == 500
+    assert result["agent_status"] == "SUCCESS"
+    assert "ORD-42" in result["agent_message"]

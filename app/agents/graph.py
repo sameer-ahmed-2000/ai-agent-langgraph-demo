@@ -4,6 +4,8 @@ from langgraph.graph import StateGraph, START, END
 
 from app.agents.state import RefundState
 from app.agents.nodes import (
+    agent_decide,
+    agent_reply,
     execute_refund,
     naive_response,
     retrying_response,
@@ -23,21 +25,24 @@ def route_execution_mode(
 
 def route_verify(
     state: RefundState
-) -> Literal["execute_refund", "__end__"]:
+) -> Literal["execute_refund", "agent_reply"]:
     if state.get("outcome") == "RETRY":
         return "execute_refund"
-    return END
+    return "agent_reply"
 
 
 def build_refund_graph():
     builder = StateGraph(RefundState)
 
+    builder.add_node("agent_decide", agent_decide)
     builder.add_node("execute_refund", execute_refund)
     builder.add_node("naive_response", naive_response)
     builder.add_node("retrying_response", retrying_response)
     builder.add_node("verify_result", verify_result)
+    builder.add_node("agent_reply", agent_reply)
 
-    builder.add_edge(START, "execute_refund")
+    builder.add_edge(START, "agent_decide")
+    builder.add_edge("agent_decide", "execute_refund")
 
     builder.add_conditional_edges(
         "execute_refund",
@@ -49,16 +54,17 @@ def build_refund_graph():
         },
     )
 
-    builder.add_edge("naive_response", END)
-    builder.add_edge("retrying_response", END)
+    builder.add_edge("naive_response", "agent_reply")
+    builder.add_edge("retrying_response", "agent_reply")
     builder.add_conditional_edges(
         "verify_result",
         route_verify,
         {
             "execute_refund": "execute_refund",
-            END: END,
+            "agent_reply": "agent_reply",
         },
     )
+    builder.add_edge("agent_reply", END)
 
     return builder.compile()
 

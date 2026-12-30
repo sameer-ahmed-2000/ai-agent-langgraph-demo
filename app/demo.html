@@ -85,6 +85,8 @@
       What happens when an AI agent ignores tool execution failures?
     </p>
     <div class="controls">
+      <label for="user-message">User message (parsed by local Llama)</label>
+      <input id="user-message" type="text" value="My order ORD-42 arrived damaged, please refund 500" style="width:100%;padding:12px;border-radius:8px;border:1px solid #465168;background:#101722;color:white;font-size:16px;margin-bottom:16px;">
       <label for="amount">Refund amount (INR)</label>
       <input id="amount" type="number" min="1" value="2000">
       <label class="toggle">
@@ -127,6 +129,7 @@
       const amount = Number(
         document.getElementById("amount").value
       );
+      const userMessage = document.getElementById("user-message").value.trim() || null;
       const simulateFailure = document.getElementById("failure").checked;
       const button = document.querySelector(
         mode === "naive" ? ".naive-btn" : ".verified-btn"
@@ -151,7 +154,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               amount: amount,
-              simulate_failure: simulateFailure
+              simulate_failure: simulateFailure,
+              user_message: userMessage
             })
           }
         );

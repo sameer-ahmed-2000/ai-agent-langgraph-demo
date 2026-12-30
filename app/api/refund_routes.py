@@ -26,11 +26,12 @@ def execute_agent(
     gw = Gateway(scenario)
 
     initial_state = {
-        "amount": request.amount,
+        "amount": request.amount or 0,
         "simulate_failure": request.simulate_failure,
         "execution_mode": execution_mode,
         "scenario": scenario,
         "order_id": request.order_id,
+        "user_message": request.user_message,
         "attempts": 0,
         "code": None,
         "outcome": None,
